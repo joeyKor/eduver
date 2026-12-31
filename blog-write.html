@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap" rel="stylesheet">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="blog.css">
+    <link rel="stylesheet" href="blog.css?v=20270101_mobile">
     <style>
         :root {
             --editor-bg: #f5f6f8;
@@ -608,7 +608,6 @@
     </main>
 
     <script>
-        let firstInsertedImage = null; // Auto-detect thumbnail from content
         let selectedImageElement = null;
         let currentEditPostId = null;
 
@@ -619,7 +618,7 @@
         }
 
         // Initialize editor state
-        document.addEventListener("DOMContentLoaded", () => {
+        document.addEventListener("DOMContentLoaded", async () => {
             const userName = getLoggedInUser();
             if (!userName) {
                 alert("로그인이 필요한 서비스입니다. 로그인 후 이용해주세요.");
@@ -628,15 +627,11 @@
             }
             document.getElementById("editor-author-name").textContent = userName;
 
-            // Check if editing existing post
-            checkEditMode();
-
-            // Load last draft if not editing
-            if (!currentEditPostId) {
-                loadDraftIfExists();
-            }
-
             const editor = document.getElementById("post-editor");
+            editor.addEventListener("paste", handleEditorPaste);
+            editor.addEventListener("dragover", handleEditorDragOver);
+            editor.addEventListener("drop", handleEditorDrop);
+
             // Word counter listener
             editor.addEventListener("input", updateWordCount);
             editor.addEventListener("keyup", updateWordCount);
@@ -664,6 +659,13 @@
                     positionQuickToolbar(selectedImageElement);
                 }
             });
+
+            // Load the post being edited, or the last draft when writing a new one
+            if (new URLSearchParams(window.location.search).get("editId")) {
+                await checkEditMode();
+            } else {
+                loadDraftIfExists();
+            }
         });
 
         function selectEditorImage(img) {
@@ -734,58 +736,64 @@
             document.getElementById("local-image-input").click();
         }
 
-        // Resize & Compress Image using HTML5 Canvas
-        function resizeAndCompressImage(file, maxWidth = 900, maxHeight = 900, quality = 0.75) {
+        // Draw an image (data URL) onto a canvas within the given bounds and re-encode it
+        function compressImageUrl(url, maxWidth, maxHeight, quality) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = function() {
+                    const scale = Math.min(1, maxWidth / img.width, maxHeight / img.height);
+                    const canvas = document.createElement("canvas");
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+
+                    const ctx = canvas.getContext("2d");
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = "high";
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                    const webpUrl = canvas.toDataURL("image/webp", quality);
+                    if (webpUrl.startsWith("data:image/webp")) {
+                        resolve(webpUrl);
+                        return;
+                    }
+
+                    // JPEG has no transparency: put white behind the image instead of black
+                    ctx.globalCompositeOperation = "destination-over";
+                    ctx.fillStyle = "#fff";
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    resolve(canvas.toDataURL("image/jpeg", quality));
+                };
+                img.onerror = () => reject(new Error("Image decode failed"));
+                img.src = url;
+            });
+        }
+
+        function readFileAsDataUrl(file) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
-                reader.onload = function(e) {
-                    const img = new Image();
-                    img.onload = function() {
-                        let width = img.width;
-                        let height = img.height;
-
-                        // Maintain aspect ratio while bounding max dimensions
-                        if (width > height) {
-                            if (width > maxWidth) {
-                                height = Math.round((height * maxWidth) / width);
-                                width = maxWidth;
-                            }
-                        } else {
-                            if (height > maxHeight) {
-                                width = Math.round((width * maxHeight) / height);
-                                height = maxHeight;
-                            }
-                        }
-
-                        const canvas = document.createElement("canvas");
-                        canvas.width = width;
-                        canvas.height = height;
-
-                        const ctx = canvas.getContext("2d");
-                        // Smooth rendering
-                        ctx.imageSmoothingEnabled = true;
-                        ctx.imageSmoothingQuality = "high";
-                        ctx.drawImage(img, 0, 0, width, height);
-
-                        try {
-                            const webpUrl = canvas.toDataURL("image/webp", quality);
-                            if (webpUrl && webpUrl.startsWith("data:image/webp")) {
-                                resolve(webpUrl);
-                                return;
-                            }
-                        } catch (e) {}
-
-                        resolve(canvas.toDataURL("image/jpeg", quality));
-                    };
-                    img.onerror = reject;
-                    img.src = e.target.result;
-                };
-                reader.onerror = reject;
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(reader.error);
                 reader.readAsDataURL(file);
             });
         }
 
-        // Handle Image File Selection and insert resized/compressed image
+        // Compress image files and insert them at the current caret position
+        async function insertImageFiles(files) {
+            const editor = document.getElementById("post-editor");
+            try {
+                for (const file of files) {
+                    const compressedUrl = await compressImageUrl(await readFileAsDataUrl(file), 800, 800, 0.68);
+                    editor.focus();
+                    document.execCommand("insertImage", false, compressedUrl);
+                }
+                updateWordCount();
+            } catch (err) {
+                console.error("Image compression error:", err);
+                alert("이미지를 처리하는 중 오류가 발생했습니다.");
+            }
+        }
+
+        // Handle Image File Selection
         async function handleLocalImageUpload(event) {
             const file = event.target.files[0];
             if (!file) return;
@@ -795,27 +803,67 @@
                 return;
             }
 
-            try {
-                // Resize & Compress image down to web-optimized dimensions & weight
-                const compressedUrl = await resizeAndCompressImage(file, 800, 800, 0.68);
+            await insertImageFiles([file]);
+            event.target.value = "";
+        }
 
-                const editor = document.getElementById("post-editor");
-                editor.focus();
-                
-                // Insert Image element into WYSIWYG
-                document.execCommand("insertImage", false, compressedUrl);
-                
-                if (!firstInsertedImage) {
-                    firstInsertedImage = compressedUrl;
+        // Image files in a paste/drop. Content that also carries HTML (web pages, Word, images
+        // dragged within the editor) is left to the browser and compressed on publish.
+        function getPlainImageFiles(dataTransfer) {
+            if (!dataTransfer || dataTransfer.types.includes("text/html")) return [];
+            return Array.from(dataTransfer.files).filter(f => f.type.startsWith("image/"));
+        }
+
+        function handleEditorPaste(event) {
+            const files = getPlainImageFiles(event.clipboardData);
+            if (files.length === 0) return;
+            event.preventDefault();
+            insertImageFiles(files);
+        }
+
+        function handleEditorDragOver(event) {
+            const types = event.dataTransfer.types;
+            if (types.includes("Files") && !types.includes("text/html")) event.preventDefault();
+        }
+
+        function handleEditorDrop(event) {
+            const files = getPlainImageFiles(event.dataTransfer);
+            if (files.length === 0) return;
+            event.preventDefault();
+            const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(event.clientX, event.clientY) : null;
+            if (range) {
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
+            insertImageFiles(files);
+        }
+
+        // Compress large embedded images that got into the editor another way (old posts, drafts, HTML paste)
+        const LARGE_IMAGE_LENGTH = 150 * 1024;
+        async function compressEmbeddedImages(editor) {
+            for (const img of editor.querySelectorAll("img")) {
+                const src = img.getAttribute("src") || "";
+                // Skip GIFs so animations survive
+                if (!src.startsWith("data:image/") || src.startsWith("data:image/gif") || src.length <= LARGE_IMAGE_LENGTH) continue;
+                try {
+                    const compressed = await compressImageUrl(src, 800, 800, 0.68);
+                    if (compressed.length < src.length) img.src = compressed;
+                } catch (e) {
+                    console.warn("Could not compress embedded image, keeping original", e);
                 }
-                
-                updateWordCount();
-            } catch (err) {
-                console.error("Image compression error:", err);
-                alert("이미지를 처리하는 중 오류가 발생했습니다.");
-            } finally {
-                // Reset file input for future selection
-                event.target.value = "";
+            }
+        }
+
+        // Small thumbnail for lists; external image links are used as they are
+        async function createThumbnail(src) {
+            if (!src || !src.startsWith("data:image/")) return src || "";
+            try {
+                const thumbnail = await compressImageUrl(src, 400, 400, 0.7);
+                return thumbnail.length < src.length ? thumbnail : src;
+            } catch (e) {
+                console.warn("Could not create thumbnail", e);
+                return "";
             }
         }
 
@@ -863,7 +911,6 @@
             if (confirm("작성 중인 내용을 모두 지우고 초기화할까요?")) {
                 document.getElementById("post-title").value = "";
                 document.getElementById("post-editor").innerHTML = "";
-                firstInsertedImage = null;
                 updateWordCount();
             }
         }
@@ -942,38 +989,116 @@
 
         const POCKETBASE_URL = "https://pb.joyfamkr.synology.me";
 
+        const SERVER_TIMEOUT_MS = 30000;
+
+        // Send a request to the posts collection. Throws an Error whose message can be shown to the user.
+        async function requestPost(path, method = "GET", payload) {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), SERVER_TIMEOUT_MS);
+            try {
+                const options = { method, signal: controller.signal };
+                if (payload) {
+                    options.headers = { "Content-Type": "application/json" };
+                    options.body = JSON.stringify(payload);
+                }
+                const response = await fetch(`${POCKETBASE_URL}/api/collections/posts/records${path}`, options);
+                if (!response.ok) {
+                    console.error("PocketBase error:", response.status, await response.text());
+                    if (response.status === 413) throw new Error("글 용량이 너무 큽니다. 이미지를 줄인 후 다시 시도해주세요.");
+                    if (response.status === 404) throw new Error("서버에서 해당 글을 찾을 수 없습니다.");
+                    throw new Error(`서버가 요청을 거부해 저장하지 못했습니다. (오류 코드 ${response.status})`);
+                }
+                return await response.json();
+            } catch (err) {
+                if (err.name === "AbortError") {
+                    throw new Error(method === "GET"
+                        ? "서버 응답이 늦어지고 있습니다. 잠시 후 다시 시도해주세요."
+                        : "서버 응답이 늦어 저장 여부를 확인하지 못했습니다. 블로그에서 글이 저장됐는지 확인한 후 다시 시도해주세요.");
+                }
+                if (err instanceof TypeError) throw new Error("서버에 연결할 수 없어 처리하지 못했습니다. 인터넷 연결을 확인해주세요.");
+                throw err;
+            } finally {
+                clearTimeout(timeoutId);
+            }
+        }
+
+        // Posts that never reached the server only have a temporary local id
+        function isLocalOnlyId(id) {
+            return String(id).startsWith("post_");
+        }
+
+        function readLocalPosts() {
+            try {
+                const posts = JSON.parse(localStorage.getItem("naverBlogPosts") || "[]");
+                return Array.isArray(posts) ? posts : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        // The browser copy is only a cache: running out of space must never stop publishing
+        function safeSaveLocalPosts(posts) {
+            // Bodies of posts on the server are fetched again when opened, so they can be dropped here.
+            // Local-only posts are always kept whole.
+            const withoutBodies = posts.map(p => isLocalOnlyId(p.id) ? p : { ...p, fullContent: "" });
+            const withoutImages = withoutBodies.map(p =>
+                isLocalOnlyId(p.id) || !(p.thumbnail || "").startsWith("data:") ? p : { ...p, thumbnail: "" });
+            for (const candidate of [posts, withoutBodies, withoutImages]) {
+                try {
+                    localStorage.setItem("naverBlogPosts", JSON.stringify(candidate));
+                    return;
+                } catch (e) {
+                    console.warn("Browser storage is full, saving a smaller copy", e);
+                }
+            }
+        }
+
         // Check and load post for edit mode
-        function checkEditMode() {
-            const urlParams = new URLSearchParams(window.location.search);
-            const editId = urlParams.get("editId");
+        async function checkEditMode() {
+            const editId = new URLSearchParams(window.location.search).get("editId");
             if (!editId) return;
 
             const currentUser = getLoggedInUser();
-            const posts = JSON.parse(localStorage.getItem("naverBlogPosts") || "[]");
-            const post = posts.find(p => p.id === editId);
-            if (post) {
-                if (post.author && currentUser && post.author !== currentUser && post.author !== "조이네" && currentUser !== "조이") {
-                    alert("본인이 작성한 포스트만 수정할 수 있습니다.");
+            const btnSubmit = document.getElementById("btn-submit-post");
+            btnSubmit.disabled = true;
+
+            // The browser copy may be shortened, so always edit the original from the server
+            let post;
+            if (isLocalOnlyId(editId)) {
+                post = readLocalPosts().find(p => p.id === editId);
+            } else {
+                try {
+                    post = await requestPost(`/${encodeURIComponent(editId)}`);
+                } catch (err) {
+                    alert(`글을 불러오지 못했습니다.\n${err.message}`);
                     window.location.href = `my-blog.html?postId=${encodeURIComponent(editId)}`;
                     return;
                 }
+            }
+            if (!post) {
+                alert("수정할 글을 찾을 수 없습니다.");
+                window.location.href = "my-blog.html";
+                return;
+            }
 
-                currentEditPostId = editId;
-                document.getElementById("post-category").value = post.category || "일상·생각";
-                document.getElementById("post-title").value = post.title || "";
-                const editor = document.getElementById("post-editor");
-                editor.innerHTML = post.fullContent || post.summary || "";
-                updateWordCount();
+            if (post.author && currentUser && post.author !== currentUser && post.author !== "조이네" && currentUser !== "조이") {
+                alert("본인이 작성한 포스트만 수정할 수 있습니다.");
+                window.location.href = `my-blog.html?postId=${encodeURIComponent(editId)}`;
+                return;
+            }
 
-                const btnSubmit = document.getElementById("btn-submit-post");
-                if (btnSubmit) {
-                    btnSubmit.innerHTML = '<i class="fa-solid fa-check"></i> 수정 완료';
-                }
-                const backBtn = document.querySelector(".btn-editor-back");
-                if (backBtn) {
-                    backBtn.href = `my-blog.html?postId=${encodeURIComponent(editId)}`;
-                    backBtn.innerHTML = '<i class="fa-solid fa-arrow-left"></i> 포스트로 돌아가기';
-                }
+            currentEditPostId = editId;
+            document.getElementById("post-category").value = post.category || "일상·생각";
+            document.getElementById("post-title").value = post.title || "";
+            document.getElementById("post-editor").innerHTML = post.fullContent || post.summary || "";
+            updateWordCount();
+
+            btnSubmit.innerHTML = '<i class="fa-solid fa-check"></i> 수정 완료';
+            btnSubmit.disabled = false;
+            const backBtn = document.querySelector(".btn-editor-back");
+            if (backBtn) {
+                backBtn.href = `my-blog.html?postId=${encodeURIComponent(editId)}`;
+                backBtn.innerHTML = '<i class="fa-solid fa-arrow-left"></i> 포스트로 돌아가기';
             }
         }
 
@@ -988,7 +1113,6 @@
 
             const title = document.getElementById("post-title").value.trim();
             const editor = document.getElementById("post-editor");
-            const contentHtml = editor.innerHTML.trim();
             const plainText = editor.innerText.trim();
             const category = document.getElementById("post-category").value;
 
@@ -998,7 +1122,7 @@
                 return;
             }
 
-            if (!plainText && !contentHtml) {
+            if (!plainText && !editor.innerHTML.trim()) {
                 showNaverToast("본문 내용을 입력해주세요.", true);
                 editor.focus();
                 return;
@@ -1013,154 +1137,74 @@
                     btnSubmit.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> 저장 중...';
                 }
 
-                // Extract first image from content for thumbnail if available
-                const tempDiv = document.createElement("div");
-                tempDiv.innerHTML = contentHtml;
-                const imgTag = tempDiv.querySelector("img");
-                const autoThumbnail = imgTag ? imgTag.src : "";
-                const summaryText = plainText.length > 140 ? plainText.substring(0, 140) + "..." : plainText;
-
-                // Safe helper to save posts into localStorage with quota protection
-                function safeSaveLocalPosts(postsArray) {
-                    try {
-                        localStorage.setItem("naverBlogPosts", JSON.stringify(postsArray));
-                    } catch (e) {
-                        console.warn("Storage quota exceeded! Cleaning up older post content...", e);
-                        // If quota exceeded, trim fullContent of older posts (> 5th post) to prevent failure
-                        const slimPosts = postsArray.map((p, i) => {
-                            if (i > 3 && p.fullContent && p.fullContent.length > 500) {
-                                return { ...p, fullContent: p.summary || p.fullContent.substring(0, 300) };
-                            }
-                            return p;
-                        });
-                        try {
-                            localStorage.setItem("naverBlogPosts", JSON.stringify(slimPosts));
-                        } catch (e2) {
-                            // If still failing, keep only latest 15 posts
-                            localStorage.setItem("naverBlogPosts", JSON.stringify(slimPosts.slice(0, 15)));
-                        }
-                    }
-                }
-
-                // If in Edit Mode: Update existing post
-                if (currentEditPostId) {
-                    const posts = JSON.parse(localStorage.getItem("naverBlogPosts") || "[]");
-                    const idx = posts.findIndex(p => p.id === currentEditPostId);
-                    if (idx !== -1) {
-                        posts[idx].title = title;
-                        posts[idx].category = category;
-                        posts[idx].summary = summaryText;
-                        posts[idx].fullContent = contentHtml;
-                        if (autoThumbnail) posts[idx].thumbnail = autoThumbnail;
-                        safeSaveLocalPosts(posts);
-                    }
-
-                    try {
-                        const controller = new AbortController();
-                        const timeoutId = setTimeout(() => controller.abort(), 2500);
-                        await fetch(`${POCKETBASE_URL}/api/collections/posts/records/${currentEditPostId}`, {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                title: title,
-                                category: category,
-                                summary: summaryText,
-                                fullContent: contentHtml,
-                                thumbnail: autoThumbnail
-                            }),
-                            signal: controller.signal
-                        });
-                        clearTimeout(timeoutId);
-                    } catch (e) {
-                        console.log("PocketBase patch fallback", e);
-                    }
-
-                    showNaverToast("포스트가 성공적으로 수정되었습니다!");
-                    setTimeout(() => {
-                        window.location.href = `my-blog.html?postId=${encodeURIComponent(currentEditPostId)}`;
-                    }, 500);
-                    return;
-                }
-
-                // New Post Mode
-                const newPostId = "post_" + Date.now();
-                const newPost = {
-                    id: newPostId,
-                    author: userName,
-                    time: "방금 전",
-                    category: category,
+                await compressEmbeddedImages(editor);
+                const contentHtml = editor.innerHTML.trim();
+                const firstImage = editor.querySelector("img");
+                const thumbnail = await createThumbnail(firstImage ? firstImage.src : "");
+                const postData = {
                     title: title,
-                    summary: summaryText,
+                    category: category,
+                    summary: plainText.length > 140 ? plainText.substring(0, 140) + "..." : plainText,
                     fullContent: contentHtml,
-                    thumbnail: autoThumbnail,
-                    likes: 0,
-                    comments: 0,
-                    isNeighbor: false
+                    thumbnail: thumbnail
                 };
 
-                // Update local storage safely
-                const localPosts = JSON.parse(localStorage.getItem("naverBlogPosts") || "[]");
-                localPosts.unshift(newPost);
-                safeSaveLocalPosts(localPosts);
-
-                try {
-                    const pbPayload = {
-                        title: title,
-                        category: category,
-                        author: userName,
-                        summary: summaryText,
-                        fullContent: contentHtml,
-                        thumbnail: autoThumbnail,
-                        likes: 0,
-                        comments: 0
-                    };
-
-                    const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-                    const response = await fetch(`${POCKETBASE_URL}/api/collections/posts/records`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(pbPayload),
-                        signal: controller.signal
-                    });
-                    clearTimeout(timeoutId);
-
-                    if (response.ok) {
-                        const record = await response.json();
-                        if (record && record.id) {
-                            newPost.id = record.id;
-                            localPosts[0] = newPost;
-                            safeSaveLocalPosts(localPosts);
-                        }
-                    }
-                } catch (pbErr) {
-                    console.log("PocketBase write fallback to local", pbErr);
+                // Save to the server first: the post only counts as published once this succeeds
+                const isEdit = Boolean(currentEditPostId);
+                const localPosts = readLocalPosts();
+                const localIdx = isEdit ? localPosts.findIndex(p => p.id === currentEditPostId) : -1;
+                let savedId;
+                if (isEdit && !isLocalOnlyId(currentEditPostId)) {
+                    await requestPost(`/${encodeURIComponent(currentEditPostId)}`, "PATCH", postData);
+                    savedId = currentEditPostId;
+                } else {
+                    // New post, or an older one that never reached the server
+                    const author = (localIdx !== -1 && localPosts[localIdx].author) || userName;
+                    const record = await requestPost("", "POST", { ...postData, author: author, likes: 0, comments: 0 });
+                    savedId = record.id;
                 }
 
-                // Clear local draft upon successful publish
-                localStorage.removeItem("naverBlogDraft");
-
-                // Record user activity
-                try {
-                    const actKey = `naverBlogActivities_${userName}`;
-                    const activities = JSON.parse(localStorage.getItem(actKey) || "[]");
-                    activities.unshift({
-                        id: Date.now(),
-                        text: `'${title}' 글을 새로 발행했습니다.`,
-                        time: "방금 전"
+                // Then refresh the browser copy
+                if (localIdx !== -1) {
+                    Object.assign(localPosts[localIdx], postData, { id: savedId });
+                } else if (!isEdit) {
+                    localPosts.unshift({
+                        ...postData,
+                        id: savedId,
+                        author: userName,
+                        time: "방금 전",
+                        likes: 0,
+                        comments: 0,
+                        isNeighbor: false
                     });
-                    localStorage.setItem(actKey, JSON.stringify(activities.slice(0, 30)));
-                } catch (e) {}
+                }
+                safeSaveLocalPosts(localPosts);
 
-                showNaverToast("새 글이 성공적으로 등록되었습니다!");
+                if (!isEdit) {
+                    // Clear local draft upon successful publish
+                    localStorage.removeItem("naverBlogDraft");
+
+                    // Record user activity
+                    try {
+                        const actKey = `naverBlogActivities_${userName}`;
+                        const activities = JSON.parse(localStorage.getItem(actKey) || "[]");
+                        activities.unshift({
+                            id: Date.now(),
+                            text: `'${title}' 글을 새로 발행했습니다.`,
+                            time: "방금 전"
+                        });
+                        localStorage.setItem(actKey, JSON.stringify(activities.slice(0, 30)));
+                    } catch (e) {}
+                }
+
+                showNaverToast(isEdit ? "포스트가 성공적으로 수정되었습니다!" : "새 글이 성공적으로 등록되었습니다!");
                 setTimeout(() => {
-                    window.location.href = `my-blog.html?postId=${encodeURIComponent(newPost.id)}`;
+                    window.location.href = `my-blog.html?postId=${encodeURIComponent(savedId)}`;
                 }, 500);
 
             } catch (err) {
                 console.error("Publishing error:", err);
-                showNaverToast("글 저장 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.", true);
+                showNaverToast(err.message, true, 6000);
                 if (btnSubmit) {
                     btnSubmit.disabled = false;
                     btnSubmit.innerHTML = originalBtnText || (currentEditPostId ? '<i class="fa-solid fa-check"></i> 수정 완료' : '<i class="fa-solid fa-arrow-up-from-bracket"></i> 발행');
