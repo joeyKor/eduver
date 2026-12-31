@@ -1396,3 +1396,36 @@ button {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+@media (max-width: 480px) {
+    .blog-gnb {
+        padding: 0 12px;
+    }
+    .blog-gnb-left,
+    .blog-gnb-right {
+        gap: 8px;
+    }
+    .gnb-icons {
+        gap: 6px;
+    }
+    .btn-integrated-search {
+        display: none;
+    }
+}
+
+/* The sub menu scrolls sideways instead of squeezing its labels */
+@media (max-width: 768px) {
+    .blog-subnav-inner {
+        gap: 16px;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .subnav-tabs,
+    .subnav-actions {
+        flex-shrink: 0;
+    }
+    .subnav-tab,
+    .subnav-btn-pill {
+        white-space: nowrap;
+    }
+}

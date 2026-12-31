@@ -961,6 +961,85 @@
                 padding: 0 8px !important;
             }
         }
+
+        /* Tablet / phone layout for the portal home */
+        @media (max-width: 1024px) {
+            .content-wrapper {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header-inner {
+                flex-direction: row;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                height: auto;
+                gap: 10px;
+                padding: 12px 16px;
+            }
+            .header-center {
+                order: 3;
+                flex: 1 0 100%;
+                flex-direction: column;
+                align-items: center;
+                gap: 10px;
+                margin: 0;
+            }
+            .search-area {
+                width: 100%;
+            }
+            .search-input {
+                min-width: 0;
+                font-size: 16px; /* smaller text makes phones zoom in on focus */
+            }
+
+            .main-container {
+                margin: 16px auto;
+                padding: 0 14px;
+            }
+            .edu-banner {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 16px;
+                padding: 20px;
+            }
+            .banner-content {
+                max-width: 100%;
+            }
+
+            .journal-header {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 10px;
+            }
+            .journal-tabs {
+                overflow-x: auto;
+                overflow-y: hidden;
+                scrollbar-width: none;
+            }
+            .journal-tab {
+                flex-shrink: 0;
+                white-space: nowrap;
+            }
+            .cup-icon-link {
+                align-self: flex-start;
+            }
+            .publisher-grid {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+
+            .column-right {
+                grid-template-columns: minmax(0, 1fr);
+            }
+            .weather-body {
+                flex-wrap: wrap;
+            }
+            .weather-hourly-box {
+                flex: 1 1 240px;
+                min-width: 0;
+            }
+        }
     </style>
 </head>
 <body>

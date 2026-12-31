@@ -3046,7 +3046,99 @@ input:checked + .fake-toggle::after {
     margin-left: 4px;
 }
 
+/* ----------------------------------------------------
+   Phone layout: posts first, cafe info and board menu below
+   ---------------------------------------------------- */
+@media (max-width: 768px) {
+    .cafe-hero-banner {
+        height: auto;
+        padding: 18px 20px;
+        margin-bottom: 14px;
+    }
+    .cafe-title-main {
+        font-size: 24px;
+    }
+    .cafe-url-sub {
+        overflow-wrap: anywhere;
+    }
+    .hero-art-shapes,
+    .welcome-img-graphic {
+        display: none;
+    }
 
+    .cafe-layout-grid,
+    .write-layout-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .cafe-sidebar {
+        order: 2;
+        min-width: 0;
+    }
 
+    .board-sub-control-bar,
+    .sub-right,
+    .table-bottom-action-row,
+    .board-bottom-search-wrap,
+    .post-detail-topbar,
+    .write-top-header {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .board-search-input-box {
+        flex: 1 1 100%;
+    }
+    .board-search-input-box input {
+        min-width: 0;
+        font-size: 16px; /* smaller text makes phones zoom in on focus */
+    }
 
+    /* Keep checkbox, number, title and author; hide date, views and likes */
+    .cafe-board-table {
+        table-layout: fixed;
+    }
+    .cafe-board-table td:nth-child(2) {
+        padding-left: 0;
+        padding-right: 0;
+        white-space: nowrap;
+    }
+    .cafe-board-table col:nth-child(1) { width: 28px !important; }
+    .cafe-board-table col:nth-child(2) { width: 42px !important; }
+    .cafe-board-table col:nth-child(4) { width: 72px !important; }
+    .cafe-board-table col:nth-child(n+5),
+    .cafe-board-table th:nth-child(n+5),
+    .cafe-board-table td:nth-child(n+5) {
+        display: none;
+    }
 
+    .write-category-row,
+    .editor-formatting-bar {
+        flex-wrap: wrap;
+    }
+    .write-select {
+        flex: 1 1 130px;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .header-right,
+    .header-nav-links {
+        gap: 6px;
+        white-space: nowrap;
+    }
+    .header-nav-links .sep {
+        display: none;
+    }
+    .header-user-menu {
+        min-width: 0;
+    }
+    .header-user-menu span {
+        max-width: 64px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .join-form-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+    }
+}

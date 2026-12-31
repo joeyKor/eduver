@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;900&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="cafe-detail.css?v=20260823_latest">
+    <link rel="stylesheet" href="cafe-detail.css?v=20270101_mobile">
     <script>
         function safeSaveCafesDataDirect(cafesArray) {
             if (!cafesArray || !Array.isArray(cafesArray)) return;
@@ -4788,5 +4788,16 @@
     </div>
 
     <script src="cafe-detail.js?v=20260823_latest"></script>
+    <script>
+        // On phones the board menu sits below the posts: bring the posts back into view after a board is chosen
+        document.querySelector(".cafe-sidebar").addEventListener("click", function(e) {
+            if (window.innerWidth > 768 || !e.target.closest(".board-item, #btn-cafe-intro-toggle, #btn-sidebar-join-cafe, #btn-sidebar-search, #btn-open-write-modal")) return;
+            setTimeout(function() {
+                var grid = document.querySelector(".cafe-layout-grid");
+                var view = grid.offsetParent ? grid : document.getElementById("cafe-write-full-view");
+                view.scrollIntoView();
+            }, 50);
+        });
+    </script>
 </body>
 </html>
