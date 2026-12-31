@@ -32,9 +32,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // Calendar Navigation State
-    let currentDate = new Date(2026, 7, 26); // Default 2026-08-26 (Month is 0-indexed: 7 = August)
-    // If today is a valid system date, let's keep it in 2026 context
-    let selectedDate = new Date(2026, 7, 26);
+    // Today at midnight, read fresh each time so a page left open overnight stays correct
+    const getToday = () => {
+        const now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    };
+    let currentDate = getToday();
+    let selectedDate = getToday();
     let currentView = "month"; // "month" | "week" | "day" | "list"
     let activeCategories = new Set(["school", "exam", "personal", "important", "holiday"]);
     let currentEditingEventId = null;
@@ -42,9 +46,9 @@ document.addEventListener("DOMContentLoaded", () => {
     let searchQuery = "";
 
     // ----------------------------------------------------
-    // 2. Korean Holidays Database (2026)
+    // 2. Korean Holidays Database (2026 ~ 2027)
     // ----------------------------------------------------
-    const HOLIDAYS_2026 = {
+    const HOLIDAYS = {
         "2026-01-01": "신정",
         "2026-02-16": "설날 연휴",
         "2026-02-17": "설날",
@@ -61,7 +65,31 @@ document.addEventListener("DOMContentLoaded", () => {
         "2026-09-26": "추석 연휴",
         "2026-10-03": "개천절",
         "2026-10-09": "한글날",
-        "2026-12-25": "성탄절"
+        "2026-12-25": "성탄절",
+        "2027-01-01": "신정",
+        "2027-02-06": "설날 연휴",
+        "2027-02-07": "설날",
+        "2027-02-08": "설날 연휴",
+        "2027-02-09": "대체공휴일",
+        "2027-03-01": "3·1절",
+        "2027-05-01": "노동절",
+        "2027-05-03": "대체공휴일",
+        "2027-05-05": "어린이날",
+        "2027-05-13": "부처님오신날",
+        "2027-06-06": "현충일",
+        "2027-07-17": "제헌절",
+        "2027-07-19": "대체공휴일",
+        "2027-08-15": "광복절",
+        "2027-08-16": "대체공휴일",
+        "2027-09-14": "추석 연휴",
+        "2027-09-15": "추석",
+        "2027-09-16": "추석 연휴",
+        "2027-10-03": "개천절",
+        "2027-10-04": "대체공휴일",
+        "2027-10-09": "한글날",
+        "2027-10-11": "대체공휴일",
+        "2027-12-25": "성탄절",
+        "2027-12-27": "대체공휴일"
     };
 
     // ----------------------------------------------------
@@ -252,6 +280,42 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     ];
 
+    // 2027 holiday events: [title, start date, end date (when longer than a day)]
+    const HOLIDAY_EVENTS_2027 = [
+        ["신정 (새해)", "2027-01-01"],
+        ["설날 연휴", "2027-02-06", "2027-02-09"],
+        ["3·1절", "2027-03-01"],
+        ["노동절", "2027-05-01"],
+        ["노동절 대체공휴일", "2027-05-03"],
+        ["어린이날", "2027-05-05"],
+        ["부처님오신날", "2027-05-13"],
+        ["현충일", "2027-06-06"],
+        ["제헌절", "2027-07-17"],
+        ["제헌절 대체공휴일", "2027-07-19"],
+        ["광복절", "2027-08-15"],
+        ["광복절 대체공휴일", "2027-08-16"],
+        ["추석 연휴 (한가위)", "2027-09-14", "2027-09-16"],
+        ["개천절", "2027-10-03"],
+        ["개천절 대체공휴일", "2027-10-04"],
+        ["한글날", "2027-10-09"],
+        ["한글날 대체공휴일", "2027-10-11"],
+        ["성탄절 (크리스마스)", "2027-12-25"],
+        ["성탄절 대체공휴일", "2027-12-27"]
+    ].map(([title, startDate, endDate = startDate]) => ({
+        id: `hol_${startDate}`,
+        title: `🎉 ${title}`,
+        category: "holiday",
+        startDate,
+        startTime: "00:00",
+        endDate,
+        endTime: "23:59",
+        allDay: true,
+        location: "대한민국",
+        reminder: "none",
+        memo: "",
+        completed: false
+    }));
+
     // Purge mock dummy events from previous storage
     let storedEvents = JSON.parse(localStorage.getItem("naverCalendarEvents") || "null");
     let events = [];
@@ -264,6 +328,11 @@ document.addEventListener("DOMContentLoaded", () => {
         if (events.length === 0) {
             events = DEFAULT_EVENTS;
         }
+    }
+    // Add the 2027 holidays once, so ones the user deletes later stay deleted
+    if (!localStorage.getItem("naverCalendarHolidays2027")) {
+        events = events.concat(HOLIDAY_EVENTS_2027);
+        localStorage.setItem("naverCalendarHolidays2027", "true");
     }
     localStorage.setItem("naverCalendarEvents", JSON.stringify(events));
 
@@ -397,7 +466,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (currentView === "month") {
             currentPeriodDisplay.textContent = `${y}년 ${m}월`;
-            todaySubIndicator.textContent = `오늘: 2026.08.26.(수)`;
+            const today = getToday();
+            todaySubIndicator.textContent = `오늘: ${formatDateKey(today).replace(/-/g, ".")}.(${weekNames[today.getDay()]})`;
         } else if (currentView === "week") {
             // Get week start and end
             const startOfWeek = new Date(currentDate);
@@ -483,13 +553,13 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const filteredEvents = getFilteredEvents();
-        const todayKey = "2026-08-26";
+        const todayKey = formatDateKey(getToday());
 
         cells.forEach(cell => {
             const dateKey = formatDateKey(cell.date);
             const dayOfWeek = cell.date.getDay();
             const isToday = dateKey === todayKey;
-            const holidayName = HOLIDAYS_2026[dateKey];
+            const holidayName = HOLIDAYS[dateKey];
 
             const cellDiv = document.createElement("div");
             cellDiv.className = `month-day-cell ${dayOfWeek === 0 ? 'sun' : ''} ${dayOfWeek === 6 ? 'sat' : ''} ${!cell.isCurrentMonth ? 'other-month' : ''} ${isToday ? 'today' : ''}`;
@@ -581,7 +651,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const filteredEvents = getFilteredEvents();
-        const todayKey = "2026-08-26";
+        const todayKey = formatDateKey(getToday());
         const selectedKey = formatDateKey(selectedDate);
 
         miniCells.forEach(item => {
@@ -778,7 +848,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const card = document.createElement("div");
             card.className = "agenda-date-group";
 
-            const holidayName = HOLIDAYS_2026[dateKey];
+            const holidayName = HOLIDAYS[dateKey];
             card.innerHTML = `
                 <div class="agenda-date-header">
                     <span>${headerText} ${holidayName ? `<span style="color:#e53935; font-size:12px; margin-left:6px;">🎉 ${holidayName}</span>` : ''}</span>
@@ -821,8 +891,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!ddayListContainer) return;
         ddayListContainer.innerHTML = "";
 
-        const today = new Date(2026, 7, 26); // Baseline today
-        today.setHours(0, 0, 0, 0);
+        const today = getToday();
 
         // Filter high priority items (upcoming holidays, anniversaries, and custom events)
         const ddayCandidates = events.filter(ev => ev.category === "holiday" || ev.category === "exam" || ev.category === "important" || ev.category === "school");
@@ -1131,15 +1200,23 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Today Button
     btnCalToday.addEventListener("click", () => {
-        currentDate = new Date(2026, 7, 26);
-        selectedDate = new Date(2026, 7, 26);
+        currentDate = getToday();
+        selectedDate = getToday();
         updateAllViews();
     });
+
+    // Move by whole months, keeping the day within the target month (Jan 31 -> Feb 28)
+    const shiftMonth = (offset) => {
+        const y = currentDate.getFullYear();
+        const m = currentDate.getMonth() + offset;
+        const lastDay = new Date(y, m + 1, 0).getDate();
+        currentDate = new Date(y, m, Math.min(currentDate.getDate(), lastDay));
+    };
 
     // Previous / Next Buttons
     btnCalPrev.addEventListener("click", () => {
         if (currentView === "month" || currentView === "list") {
-            currentDate.setMonth(currentDate.getMonth() - 1);
+            shiftMonth(-1);
         } else if (currentView === "week") {
             currentDate.setDate(currentDate.getDate() - 7);
         } else if (currentView === "day") {
@@ -1150,7 +1227,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     btnCalNext.addEventListener("click", () => {
         if (currentView === "month" || currentView === "list") {
-            currentDate.setMonth(currentDate.getMonth() + 1);
+            shiftMonth(1);
         } else if (currentView === "week") {
             currentDate.setDate(currentDate.getDate() + 7);
         } else if (currentView === "day") {
@@ -1161,16 +1238,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Mini Calendar Navigation
     document.getElementById("btn-mini-prev").onclick = () => {
-        currentDate.setMonth(currentDate.getMonth() - 1);
+        shiftMonth(-1);
         updateAllViews();
     };
     document.getElementById("btn-mini-next").onclick = () => {
-        currentDate.setMonth(currentDate.getMonth() + 1);
+        shiftMonth(1);
         updateAllViews();
     };
     document.getElementById("btn-mini-today").onclick = () => {
-        currentDate = new Date(2026, 7, 26);
-        selectedDate = new Date(2026, 7, 26);
+        currentDate = getToday();
+        selectedDate = getToday();
         updateAllViews();
     };
 
